@@ -14,7 +14,7 @@ function priceTxt(x){ return num(x.cena) + NB + "Kč" + (x.nabidka === "pronajem
 function short(n){ return n >= 1e6 ? (Math.round(n/1e5)/10).toString().replace(".", ",") + NB + "mil." : Math.round(n/1000) + NB + "tis."; }
 function title(x){ return (x.nabidka === "prodej" ? "Prodej " : "Pronájem ") + (x.typ === "byt" ? "bytu " : "domu ") + x.dispozice + ", " + x.plocha + NB + "m²"; }
 function loc(x){ return x.mesto === x.cast ? x.mesto : x.mesto + " – " + x.cast; }
-function img(id, small){ return "img/" + id + (small ? "s" : "") + ".webp"; }
+function img(id, small){ return String(id).indexOf("data:") === 0 ? id : "img/" + id + (small ? "s" : "") + ".webp"; }
 function ago(d){ return d === 0 ? "Nový dnes" : d === 1 ? "Včera" : d < 5 ? "Před " + d + " dny" : "Před " + d + " dny"; }
 function byId(id){ for (var i=0;i<D.length;i++) if (D[i].id == id) return D[i]; return null; }
 function store(k, v){ try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || "null"); localStorage.setItem(k, JSON.stringify(v)); } catch(e){ return null; } }
@@ -103,11 +103,13 @@ function route(){
   else if (r.path === "/nabidka") results(r.q, samePage);
   else if (r.path.indexOf("/inzerat/") === 0) detail(r.path.split("/")[2]);
   else if (r.path === "/majitele") owners();
+  else if (r.path === "/vlozit") postPage(r.q);
   else if (r.path === "/oblibene") favPage();
   else home();
   $$(".nav a").forEach(function(a){
     var k = a.getAttribute("data-nav"), on = false;
     if (r.path === "/nabidka") on = (k === (r.q.nabidka || "prodej"));
+    if (r.path === "/vlozit") on = k === "vlozit";
     if (r.path === "/majitele") on = (k === "majitele" && r.anchor !== "odhad") || (k === "odhad" && r.anchor === "odhad");
     a.classList.toggle("on", on);
   });
@@ -328,7 +330,7 @@ function detail(id){
 
   app.innerHTML =
   '<div class="wrap"><nav class="crumbs" aria-label="Drobečková navigace"><a href="#/">Úvod</a><span>/</span><a href="#/nabidka?nabidka=' + x.nabidka + '">' + (x.nabidka === "prodej" ? "Prodej" : "Pronájem") + '</a><span>/</span><a href="#/nabidka?nabidka=' + x.nabidka + '&mesto=' + encodeURIComponent(x.mesto) + '">' + x.mesto + '</a></nav>' +
-  '<div class="gal">' + x.foto.slice(0, 5).map(function(f, i){ return '<button class="g" data-lb="' + i + '" aria-label="Fotka ' + (i+1) + '"><img src="' + img(f, i > 0) + '" alt="' + esc(title(x)) + ', fotka ' + (i+1) + '"' + (i ? ' loading="lazy"' : "") + '></button>'; }).join("") +
+  '<div class="gal" data-n="' + Math.min(5, x.foto.length) + '">' + x.foto.slice(0, 5).map(function(f, i){ return '<button class="g" data-lb="' + i + '" aria-label="Fotka ' + (i+1) + '"><img src="' + img(f, i > 0) + '" alt="' + esc(title(x)) + ', fotka ' + (i+1) + '"' + (i ? ' loading="lazy"' : "") + '></button>'; }).join("") +
     '<button class="btn btn-line btn-sm gal-all" data-lb="0">Všech ' + x.foto.length + ' fotek</button></div>' +
   '<div class="det"><div>' +
     '<div class="det-h"><h1>' + title(x) + '</h1><div class="loc">' + esc(loc(x)) + ', ' + x.kraj + '</div>' +
@@ -396,7 +398,7 @@ function owners(){
   var opts = Object.keys(PM2).map(function(c){ return "<option>" + c + "</option>"; }).join("");
   app.innerHTML =
   '<div class="wrap"><section class="own-hero"><div><h1>Prodejte nebo pronajměte bez realitky a nechte si celou částku</h1><p>Vložíte inzerát, odpovídáte zájemcům a o všem rozhodujete vy. S cenou, smlouvou a ověřením nájemníka vám pomůžeme, když budete chtít.</p>' +
-    '<div class="aud-links" id="vlozit"><a class="btn btn-a" href="#/majitele#cenik" data-assist="post">Vložit inzerát s asistentem</a><a class="btn btn-line" href="#/majitele#odhad">Nejdřív odhad ceny</a></div></div>' +
+    '<div class="aud-links" id="vlozit"><a class="btn btn-a" href="#/vlozit">Vložit inzerát</a><a class="btn btn-line" href="#/majitele#odhad">Nejdřív odhad ceny</a></div></div>' +
     '<div class="own-img rv"><img src="img/19.webp" alt="Světlý obývací pokoj připravený k focení inzerátu"></div></section>' +
 
   '<section class="sec" id="odhad"><div class="sec-h"><div><h2>Kolik dnes stojí vaše nemovitost</h2><p>Odhad podle průměrných nabídkových cen ve vašem městě. Přesnou cenu spočítá náš odhadce po prohlídce.</p></div></div>' +
@@ -405,7 +407,7 @@ function owners(){
       '<div class="est-two"><label>Typ<select class="inp" id="e-typ"><option value="byt">Byt</option><option value="dum">Dům</option></select></label><label>Plocha v m²<input class="inp" id="e-m2" type="number" min="15" max="500" value="65" inputmode="numeric"></label></div>' +
       '<label>Stav<select class="inp" id="e-stav"><option value="1.12">Novostavba</option><option value="1.05">Po rekonstrukci</option><option value="1" selected>Dobrý, udržovaný</option><option value="0.86">Před rekonstrukcí</option></select></label>' +
       '<div class="est-two"><label>Balkon nebo terasa<select class="inp" id="e-balk"><option value="1.03">Ano</option><option value="1">Ne</option></select></label><label>Parkování<select class="inp" id="e-park"><option value="1">Ne</option><option value="1.04">Ano</option></select></label></div>' +
-    '</div><div class="est-out"><small>Odhadovaná prodejní cena</small><div class="big" id="e-out"></div><div class="est-bar"><i id="e-dot"></i></div><small id="e-range"></small><div class="mid" id="e-rent"></div><p>Prodejem bez realitky ušetříte asi <b id="e-save"></b> na provizi.</p><a class="btn" href="#/majitele#cenik" data-assist="post">Vložit inzerát s touto cenou</a></div></div></section>' +
+    '</div><div class="est-out"><small>Odhadovaná prodejní cena</small><div class="big" id="e-out"></div><div class="est-bar"><i id="e-dot"></i></div><small id="e-range"></small><div class="mid" id="e-rent"></div><p>Prodejem bez realitky ušetříte asi <b id="e-save"></b> na provizi.</p><a class="btn" href="#/vlozit" id="e-post">Vložit inzerát s touto cenou</a></div></div></section>' +
 
   '<section class="sec"><div class="sec-h"><div><h2>Jak prodej probíhá</h2></div></div><div class="how">' +
     '<div class="how-c rv"><b>1</b><h3>Vložíte inzerát</h3><p>Fotky z mobilu stačí, texty vám pomůžeme učesat. Zveřejníme ho do hodiny.</p></div>' +
@@ -437,6 +439,8 @@ function owners(){
     $("#e-range").textContent = "Rozpětí " + short(lo) + " až " + short(hi) + NB + "Kč";
     $("#e-rent").textContent = "Pronájem asi " + num(Math.round(PM2[c][1] * m2 / 100) * 100) + NB + "Kč měsíčně";
     $("#e-save").textContent = num(Math.round(v * .04 / 1000) * 1000) + NB + "Kč";
+    var vy = []; if ($("#e-balk").value !== "1") vy.push("balkon"); if ($("#e-park").value !== "1") vy.push("parkování");
+    $("#e-post").setAttribute("href", "#/vlozit?mesto=" + encodeURIComponent(c) + "&typ=" + t + "&plocha=" + m2 + "&stav=" + encodeURIComponent(["Novostavba","Po rekonstrukci","Dobrý","Dobrý"][$("#e-stav").selectedIndex]) + "&vybava=" + encodeURIComponent(vy.join(",")) + "&cena=" + Math.round(v / 1e4) * 1e4);
     var pct = Math.max(4, Math.min(96, (base - 40000) / (170000 - 40000) * 100));
     $("#e-dot").style.left = pct + "%";
   };
@@ -451,17 +455,155 @@ function favPage(){
     '<div class="grid">' + (list.length ? list.map(card).join("") : '<div class="empty"><h3>Seznam je prázdný</h3><p>Když se vám nějaký byt nebo dům zalíbí, klikněte na srdíčko na jeho fotce.</p><a class="btn btn-dark" href="#/nabidka">Procházet nabídky</a></div>') + '</div></div>';
 }
 
+/* ---------- post a listing ---------- */
+var STAV = ["Novostavba", "Po rekonstrukci", "Velmi dobrý", "Dobrý"];
+var VYB = ["balkon", "terasa", "lodžie", "sklep", "parkování", "garáž", "výtah", "zahrada"];
+var DISP = {byt: ["1+kk","1+1","2+kk","2+1","3+kk","3+1","4+kk","4+1","5+kk"], dum: ["3+kk","3+1","4+kk","4+1","5+kk","5+1","6+1"]};
+var ORD = ["přízemí","prvním","druhém","třetím","čtvrtém","pátém","šestém","sedmém","osmém","devátém","desátém"];
+var SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
+function cap(s){ return s ? s[0].toUpperCase() + s.slice(1) : s; }
+function estimate(p){
+  var pm = PM2[p.mesto], f = {"Novostavba":1.12,"Po rekonstrukci":1.05,"Velmi dobrý":1.02,"Dobrý":1}[p.stav] || 1;
+  if (p.nabidka === "pronajem") return Math.round(pm[1] * p.plocha * f / 100) * 100;
+  var has = function(a){ return a.some(function(v){ return p.vybava.indexOf(v) > -1; }); };
+  return Math.round(pm[0] * (p.typ === "dum" && p.mesto !== "Praha" ? .82 : 1) * f * (has(["balkon","terasa","lodžie"]) ? 1.03 : 1) * (has(["parkování","garáž"]) ? 1.04 : 1) * p.plocha / 1e4) * 1e4;
+}
+function compose(p){
+  var byt = p.typ === "byt", sell = p.nabidka === "prodej";
+  var a = (sell ? "Prodáváme " : "Pronajímáme ") + (byt ? "vlastní byt " : "rodinný dům ") + p.dispozice + " o užitné ploše " + p.plocha + " m² " + (p.cast !== p.mesto ? "v lokalitě " + p.cast + ", " + p.mesto : "ve městě " + p.mesto) + ".";
+  if (byt) a += " Byt je " + (p.patro === 0 ? "v přízemí" : p.patro <= 10 ? (p.patro >= 2 && p.patro <= 4 ? "ve " : "v ") + ORD[p.patro] + " patře" : "v " + p.patro + ". patře") + ".";
+  else if (p.pozemek) a += " Pozemek má " + num(p.pozemek) + " m².";
+  var b = {"Novostavba":"Jde o novostavbu, vše je nové a v záruce.","Po rekonstrukci":"Prošel kompletní rekonstrukcí, stačí se nastěhovat.","Velmi dobrý":"Je ve velmi dobrém stavu a pečlivě udržovaný.","Dobrý":"Je v dobrém stavu, drobné úpravy si můžete udělat podle sebe."}[p.stav];
+  var c = p.vybava.length ? "K " + (byt ? "bytu" : "domu") + " patří " + list(p.vybava) + "." : "";
+  var d = sell ? "Prodáváme sami, bez realitní kanceláře, takže neplatíte žádnou provizi. Prohlídku domluvíme podle vašich možností, klidně i o víkendu."
+    : "Pronajímáme sami, bez realitky a bez provize. Kauce ve výši dvou nájmů, smlouva na rok s možností prodloužení.";
+  return [a + " " + b, c, d].filter(Boolean).join("\n");
+}
+function shrink(file, done){
+  var r = new FileReader();
+  r.onload = function(){
+    var im = new Image();
+    im.onload = function(){
+      var k = Math.min(1, 1280 / Math.max(im.width, im.height)), c = document.createElement("canvas");
+      c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext("2d").drawImage(im, 0, 0, c.width, c.height);
+      done(c.toDataURL("image/jpeg", .8));
+    };
+    im.onerror = function(){ done(null); };
+    im.src = r.result;
+  };
+  r.readAsDataURL(file);
+}
+
+function postPage(q){
+  var photos = [], stock = null, priceSet = !!q.cena;
+  function radios(n, opts, on){ return '<div class="seg" role="radiogroup">' + opts.map(function(o){ return '<label><input type="radio" name="' + n + '" value="' + o[0] + '"' + (o[0] === on ? " checked" : "") + '><span>' + o[1] + '</span></label>'; }).join("") + '</div>'; }
+  function sec(n, h, body){ return '<section class="box post-sec"><h2><b>' + n + '</b>' + h + '</h2>' + body + '</section>'; }
+  var floors = '<option value="0">Přízemí</option>'; for (var i = 1; i <= 20; i++) floors += '<option value="' + i + '"' + (i === 2 ? " selected" : "") + '>' + i + '. patro</option>';
+  var vyb = (q.vybava || "").split(",");
+
+  app.innerHTML = '<div class="wrap"><div class="res-top"><div><h1>Vložit inzerát</h1><p>Vyplníte pár údajů, popis vám napíšeme a cenu doporučíme podle okolí. Bez provize.</p></div></div>' +
+  '<form class="post" id="post"><div class="post-main">' +
+    sec(1, "Co nabízíte", '<div class="post-row">' + radios("nabidka", [["prodej","Prodej"],["pronajem","Pronájem"]], q.nabidka === "pronajem" ? "pronajem" : "prodej") + radios("typ", [["byt","Byt"],["dum","Dům"]], q.typ === "dum" ? "dum" : "byt") + '</div>') +
+    sec(2, "Kde to je", '<div class="post-two"><label>Město<select class="inp" name="mesto">' + Object.keys(PM2).map(function(c){ return '<option' + (c === q.mesto ? " selected" : "") + '>' + c + '</option>'; }).join("") + '</select></label>' +
+      '<label>Čtvrť<input class="inp" name="cast" list="p-casti" maxlength="40" placeholder="Třeba Vinohrady"><datalist id="p-casti"></datalist></label></div><p class="hint">Přesnou adresu nezveřejňujeme, zájemci uvidí jen čtvrť.</p>') +
+    sec(3, "Parametry", '<div class="post-two"><label>Dispozice<select class="inp" name="dispozice"></select></label>' +
+      '<label>Užitná plocha (m²)<input class="inp" name="plocha" type="number" min="15" max="1000" required inputmode="numeric" value="' + (+q.plocha || 60) + '"></label>' +
+      '<label data-only="byt">Patro<select class="inp" name="patro">' + floors + '</select></label>' +
+      '<label data-only="dum">Pozemek (m²)<input class="inp" name="pozemek" type="number" min="50" max="100000" inputmode="numeric" placeholder="650"></label>' +
+      '<label>Stav<select class="inp" name="stav">' + STAV.map(function(s){ return '<option' + (s === (q.stav || "Dobrý") ? " selected" : "") + '>' + s + '</option>'; }).join("") + '</select></label></div>' +
+      '<div class="lbl">Vybavení</div><div class="post-chips">' + VYB.map(function(v){ return '<label class="chip"><input type="checkbox" name="vybava" value="' + v + '"' + (vyb.indexOf(v) > -1 ? " checked" : "") + '>' + cap(v) + '</label>'; }).join("") + '</div>') +
+    sec(4, "Cena", '<label><span id="p-cena-l"></span><input class="inp" name="cena" type="number" min="1000" required inputmode="numeric"' + (q.cena ? ' value="' + +q.cena + '"' : "") + '></label><div class="post-est" id="p-est"></div>') +
+    sec(5, "Fotky", '<label class="post-drop"><input type="file" accept="image/*" multiple id="p-file"><b>Přidat fotky</b><small>Až 6 fotek z mobilu, první bude hlavní. Bez fotek použijeme ilustrační.</small></label><div class="post-thumbs" id="p-thumbs"></div>') +
+    sec(6, "Popis", '<div class="post-ai"><button type="button" class="btn btn-soft btn-sm" id="p-ai">' + SPARK + 'Napsat popis za mě</button><small>Sestavíme ho z údajů výše, pak ho můžete upravit.</small></div><textarea class="inp" name="popis" rows="7" maxlength="3000" placeholder="Pár vět o tom, co je na bydlení nejlepší. Nebo nechte prázdné a popis napíšeme za vás."></textarea>') +
+    sec(7, "Kontakt", '<div class="post-two"><label>Jméno, které uvidí zájemci<input class="inp" name="jmeno" required maxlength="40" placeholder="Jana N."></label><label>E-mail<input class="inp" name="email" type="email" required autocomplete="email"></label><label>Telefon (nepovinné)<input class="inp" name="tel" type="tel" autocomplete="tel"></label></div>') +
+    sec(8, "Pojištění", '<p class="hint" id="p-ins-h"></p><div class="ins">' + insPick() + '</div>') +
+  '</div><aside class="post-side"><div class="box"><div class="lbl">Náhled inzerátu</div><div id="p-prev"></div>' +
+    '<button class="btn btn-a" type="submit">Zveřejnit inzerát</button><p class="calc-note">Ukázka: inzerát se uloží jen ve vašem prohlížeči.</p></div></aside></form></div>';
+
+  var f = $("#post");
+  function val(){
+    var g = function(n){ return f.elements[n].value; };
+    var p = {nabidka: g("nabidka"), typ: g("typ"), mesto: g("mesto"), cast: cap(g("cast").trim()) || g("mesto"), dispozice: g("dispozice"), plocha: +g("plocha") || 0,
+      patro: +g("patro"), pozemek: +g("pozemek") || 0, stav: g("stav"), vybava: $$("[name=vybava]:checked", f).map(function(c){ return c.value; }), cena: +g("cena") || 0, popis: g("popis").trim(), jmeno: g("jmeno").trim()};
+    if (!stock || stock.typ !== p.typ){ var t = D.filter(function(x){ return x.typ === p.typ && !x.mine; }); stock = {typ: p.typ, foto: t[Math.floor(Math.random() * t.length)].foto.slice()}; }
+    return p;
+  }
+  function make(p, id){
+    var same = D.filter(function(x){ return x.mesto === p.mesto && !x.mine; }), lat = 0, lng = 0;
+    same.forEach(function(x){ lat += x.lat; lng += x.lng; });
+    return {id: id || 0, typ: p.typ, nabidka: p.nabidka, dispozice: p.dispozice, plocha: p.plocha, cena: p.cena, poplatky: p.nabidka === "pronajem" ? Math.round(p.plocha * 45 / 100) * 100 : null,
+      mesto: p.mesto, cast: p.cast, kraj: same.length ? same[0].kraj : "", lat: same.length ? lat / same.length + (Math.random() - .5) * .02 : 49.8, lng: same.length ? lng / same.length + (Math.random() - .5) * .03 : 15.5,
+      stav: p.stav, energie: "C", patro: p.typ === "byt" ? p.patro : null, pozemek: p.typ === "dum" ? p.pozemek : null, vybava: p.vybava, foto: photos.length ? photos.slice() : stock.foto,
+      dni: 0, vlastnictvi: "Osobní", overeno: false, popis: p.popis || compose(p), jmeno: p.jmeno || "Majitel", mine: true, t: Date.now()};
+  }
+  function update(e){
+    var p = val(), rent = p.nabidka === "pronajem", name = e && e.target.name;
+    $$("[data-only]", f).forEach(function(l){ l.hidden = l.getAttribute("data-only") !== p.typ; });
+    f.elements.pozemek.required = p.typ === "dum";
+    if (!e || name === "typ"){
+      var cur = p.dispozice || q.disp || "2+kk";
+      f.elements.dispozice.innerHTML = DISP[p.typ].map(function(d){ return "<option" + (d === cur ? " selected" : "") + ">" + d + "</option>"; }).join("");
+      p.dispozice = f.elements.dispozice.value;
+    }
+    if (!e || name === "mesto"){
+      var parts = []; D.forEach(function(x){ if (x.mesto === p.mesto && x.cast !== x.mesto && parts.indexOf(x.cast) < 0) parts.push(x.cast); });
+      $("#p-casti").innerHTML = parts.map(function(c){ return '<option value="' + esc(c) + '">'; }).join("");
+    }
+    if (name === "cena") priceSet = true;
+    var est = p.plocha >= 15 ? estimate(p) : 0;
+    if (!priceSet && est){ f.elements.cena.value = est; p.cena = est; }
+    $("#p-cena-l").textContent = rent ? "Měsíční nájem (Kč)" : "Prodejní cena (Kč)";
+    var r = est && p.cena ? p.cena / est - 1 : 0;
+    $("#p-est").innerHTML = est ? SPARK + '<div>Podle cen v okolí doporučujeme <b>' + (rent ? num(est) + NB + "Kč měsíčně" : short(est) + NB + "Kč") + '</b>.' +
+      (priceSet && Math.abs(est - p.cena) > 1000 ? ' <button type="button" class="link" id="p-use">Použít</button>' : "") +
+      (Math.abs(r) > .2 ? '<small class="warn">Vaše cena je asi o ' + Math.round(Math.abs(r) * 100) + NB + '% ' + (r > 0 ? "vyšší, zájemců může být méně." : "nižší, ozve se nejspíš hodně lidí rychle.") + '</small>' : "") + '</div>' : "";
+    $("#p-ins-h").textContent = "Chcete si k " + (rent ? "pronájmu" : "prodeji") + " rovnou sjednat pojištění? Nabídku pošleme spolu s potvrzením inzerátu.";
+    var x = make(p);
+    $("#p-prev").innerHTML = card(x).replace("card rv", "card");
+    tie($("#p-prev")); tie($("#p-est"));
+  }
+  function thumbs(){
+    $("#p-thumbs").innerHTML = photos.map(function(s, i){ return '<div class="post-th"><img src="' + s + '" alt="Fotka ' + (i+1) + '"><button type="button" data-rm="' + i + '" aria-label="Odebrat fotku ' + (i+1) + '">✕</button>' + (i ? "" : "<span>Hlavní</span>") + '</div>'; }).join("");
+    update();
+  }
+  f.addEventListener("input", update); f.addEventListener("change", update);
+  f.addEventListener("click", function(e){
+    if (e.target.id === "p-use"){ priceSet = false; update(); }
+    var rm = e.target.closest("[data-rm]"); if (rm){ photos.splice(+rm.getAttribute("data-rm"), 1); thumbs(); }
+  });
+  $("#p-file").addEventListener("change", function(){
+    var files = Array.prototype.slice.call(this.files, 0, 6 - photos.length), left = files.length;
+    if (this.files.length > files.length) toast("Vejde se maximálně 6 fotek.");
+    files.forEach(function(fl){ shrink(fl, function(s){ if (s) photos.push(s); if (!--left) thumbs(); }); });
+    this.value = "";
+  });
+  $("#p-ai").onclick = function(){
+    var ta = f.elements.popis;
+    if (ta.value.trim() && !confirm("Přepsat váš text novým popisem?")) return;
+    ta.value = compose(val()); ta.focus(); toast("Popis je hotový, klidně ho upravte.");
+  };
+  f.onsubmit = function(e){
+    e.preventDefault();
+    if (!f.reportValidity()) return;
+    var x = make(val(), 9e6 + Date.now() % 1e6);
+    x.pojisteni = $$("[name=ins]:checked", f).map(function(c){ return c.value; });
+    mine.push(x);
+    try { localStorage.setItem("rv_mine", JSON.stringify(mine)); }
+    catch(err){ x.foto = stock.foto; store("rv_mine", mine); toast("Fotky se do prohlížeče nevešly, použili jsme ilustrační."); }
+    D.unshift(x);
+    location.hash = "#/inzerat/" + x.id;
+    setTimeout(function(){ toast("Inzerát je zveřejněný" + (x.pojisteni.length ? ", nabídka na " + insTxt(x.pojisteni) + " přijde e-mailem" : "")); }, 300);
+  };
+  update();
+}
+
 /* ---------- assistant ---------- */
 var bot = (function(){
-  var box, log, chipsEl, input, fab, cur = [], queue = [], busy = false, started = false, flow = null, P = null, si = 0;
-  var SPARK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z"/></svg>';
+  var box, log, chipsEl, input, fab, cur = [], queue = [], busy = false, started = false;
   var CHAT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4.2A2.5 2.5 0 0 1 4 13.5z"/></svg>';
-  var MAIN = ["Vložit inzerát", "Hledám bydlení", "Odhad ceny", "Pojištění"];
-  var STAV = ["Novostavba", "Po rekonstrukci", "Velmi dobrý", "Dobrý"];
-  var VYB = ["balkon", "terasa", "lodžie", "sklep", "parkování", "garáž", "výtah", "zahrada"];
-  var DISP = {byt: ["1+kk","1+1","2+kk","2+1","3+kk","3+1","4+kk","4+1"], dum: ["3+1","4+kk","4+1","5+kk","5+1","6+1"]};
+  var MAIN = [{t: "Vložit inzerát", href: "#/vlozit"}, "Hledám bydlení", "Odhad ceny", "Pojištění"];
   var STEMS = {"Praha":["prah","praz"],"Brno":["brn"],"Liberec":["liber"],"Plzeň":["plz"],"Ostrava":["ostrav"],"Olomouc":["olomou"],"Hradec Králové":["hradec","hradci"],"České Budějovice":["budejovic"],"Pardubice":["pardub"],"Jablonec nad Nisou":["jablon"],"Zlín":["zlin"],"Ústí nad Labem":["usti"]};
-  var ORD = ["přízemí","prvním","druhém","třetím","čtvrtém","pátém","šestém","sedmém","osmém","devátém","desátém"];
 
   function nrm(s){ return String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim(); }
   function city(t){ t = nrm(t); for (var c in STEMS) if (STEMS[c].some(function(s){ return t.indexOf(s) > -1; })) return c; return null; }
@@ -473,22 +615,14 @@ var bot = (function(){
     else if (n < 1000) n *= rent ? 1e3 : 1e6;
     return Math.round(n);
   }
-  function estimate(p){
-    var pm = PM2[p.mesto], f = {"Novostavba":1.12,"Po rekonstrukci":1.05,"Velmi dobrý":1.02,"Dobrý":1}[p.stav] || 1;
-    if (p.nabidka === "pronajem") return Math.round(pm[1] * p.plocha * f / 100) * 100;
-    var has = function(a){ return a.some(function(v){ return p.vybava.indexOf(v) > -1; }); };
-    return Math.round(pm[0] * (p.typ === "dum" && p.mesto !== "Praha" ? .82 : 1) * f * (has(["balkon","terasa","lodžie"]) ? 1.03 : 1) * (has(["parkování","garáž"]) ? 1.04 : 1) * p.plocha / 1e4) * 1e4;
-  }
-  function money2(n, rent){ return rent ? num(n) + NB + "Kč měsíčně" : short(n) + NB + "Kč"; }
 
-  /* ---- chat ui ---- */
   function build(){
     fab = document.createElement("button");
     fab.className = "ai-fab"; fab.type = "button"; fab.setAttribute("aria-controls", "ai"); fab.setAttribute("aria-expanded", "false");
     fab.innerHTML = CHAT + "<span>Asistent</span>";
     box = document.createElement("section");
     box.className = "ai"; box.id = "ai"; box.setAttribute("role", "dialog"); box.setAttribute("aria-label", "Asistent StopRK");
-    box.innerHTML = '<header class="ai-h"><span class="ai-ava">' + SPARK + '</span><div><b>Asistent StopRK</b><small>Vloží s vámi inzerát, najde bydlení</small></div><button class="ai-x" type="button" aria-label="Zavřít asistenta">✕</button></header>' +
+    box.innerHTML = '<header class="ai-h"><span class="ai-ava">' + SPARK + '</span><div><b>Asistent StopRK</b><small>Najde bydlení, poradí s inzerátem</small></div><button class="ai-x" type="button" aria-label="Zavřít asistenta">✕</button></header>' +
       '<div class="ai-log" aria-live="polite"></div><div class="ai-chips"></div>' +
       '<form class="ai-f"><input class="ai-in" placeholder="Napište zprávu…" autocomplete="off" enterkeyhint="send" aria-label="Zpráva pro asistenta"><button class="ai-send" type="submit" aria-label="Odeslat">' + ARROW + '</button></form>';
     document.body.appendChild(box); document.body.appendChild(fab);
@@ -499,21 +633,15 @@ var bot = (function(){
     chipsEl.onclick = function(e){
       var b = e.target.closest("[data-c]"); if (!b) return;
       var c = cur[+b.getAttribute("data-c")];
-      if (c.href){ location.hash = c.href; if (matchMedia("(max-width:640px)").matches) close(); return; }
-      if (cur.multi && !c.done){ b.classList.toggle("on"); b.setAttribute("aria-pressed", b.classList.contains("on")); return; }
-      if (cur.multi){
-        var on = $$(".ai-c.on", chipsEl);
-        send(on.length ? on.map(function(o){ return o.textContent; }).join(", ") : "Nic z toho", on.map(function(o){ return cur[+o.getAttribute("data-c")].v; }));
-        return;
-      }
-      send(c.t, c.v);
+      if (c.href){ go(c.href); return; }
+      send(c.t);
     };
     document.addEventListener("keydown", function(e){ if (e.key === "Escape" && box.classList.contains("open")) close(); });
   }
-  function open(mode){
+  function go(href){ location.hash = href; if (matchMedia("(max-width:640px)").matches) close(); }
+  function open(){
     box.classList.add("open"); document.body.classList.add("ai-on"); fab.setAttribute("aria-expanded", "true");
-    if (mode === "post"){ if (!flow) startPost(); }
-    else if (!started) say("Dobrý den, jsem asistent StopRK. Pomůžu vám krok za krokem vložit inzerát a text za vás napíšu. Umím taky odhadnout cenu nebo najít byt či dům. S čím začneme?", MAIN);
+    if (!started) say("Dobrý den, jsem asistent StopRK. Najdu vám byt nebo dům, odhadnu cenu a poradím s inzerátem, provizí nebo pojištěním. S čím začneme?", MAIN);
     started = true;
     if (matchMedia("(hover:hover)").matches) setTimeout(function(){ input.focus({preventScroll: true}); }, 220);
   }
@@ -522,160 +650,44 @@ var bot = (function(){
     var m = document.createElement("div"); m.className = "ai-m " + cls; m.innerHTML = html;
     log.appendChild(m); tie(m); log.scrollTop = log.scrollHeight; return m;
   }
-  function say(html, chips, multi){ queue.push([html, chips, multi]); if (!busy) next(); }
+  function say(html, chips){ queue.push([html, chips]); if (!busy) next(); }
   function next(){
     var m = queue.shift(); if (!m){ busy = false; return; }
     busy = true;
     var t = add("bot ai-typing", "<i></i><i></i><i></i>");
-    setTimeout(function(){ t.remove(); add("bot", m[0]); if (m[1]) setChips(m[1], m[2]); next(); }, Math.min(1100, 350 + m[0].length * 3));
+    setTimeout(function(){ t.remove(); add("bot", m[0]); if (m[1]) setChips(m[1]); next(); }, Math.min(1100, 350 + m[0].length * 3));
   }
-  function setChips(list, multi){
+  function setChips(list){
     cur = list.map(function(c){ return typeof c === "string" ? {t: c} : c; });
-    if (multi) cur.push({t: "Pokračovat", done: true});
-    cur.multi = !!multi;
-    chipsEl.innerHTML = cur.map(function(c, i){
-      var on = multi && !c.done && multi.indexOf(c.v) > -1;
-      return '<button type="button" class="ai-c' + (c.done || c.href ? " go" : "") + (on ? " on" : "") + '" data-c="' + i + '"' + (multi && !c.done ? ' aria-pressed="' + on + '"' : "") + '>' + esc(c.t) + '</button>';
-    }).join("");
+    chipsEl.innerHTML = cur.map(function(c, i){ return '<button type="button" class="ai-c' + (c.href ? " go" : "") + '" data-c="' + i + '">' + esc(c.t) + '</button>'; }).join("");
     log.scrollTop = log.scrollHeight;
   }
-  function send(text, val){
+  function send(text){
     if (busy) return;
-    setChips([]); add("me", esc(text));
-    if (flow) take(val !== undefined ? val : text, text); else answer(text);
+    setChips([]); add("me", esc(text)); answer(text);
   }
 
-  /* ---- posting a listing, step by step ---- */
-  var STEPS = [
-    {ask: function(){ return ["Chcete nemovitost <b>prodat</b>, nebo <b>pronajmout</b>?", ["Prodat", "Pronajmout"]]; },
-     take: function(v){ v = nrm(v); if (/prod/.test(v)) P.nabidka = "prodej"; else if (/pron|najem/.test(v)) P.nabidka = "pronajem"; else return "Stačí napsat „prodat“, nebo „pronajmout“."; }},
-    {ask: function(){ return ["Jde o byt, nebo rodinný dům?", ["Byt", "Dům"]]; },
-     take: function(v){ v = nrm(v); if (/dum|dom/.test(v)) P.typ = "dum"; else if (/byt/.test(v)) P.typ = "byt"; else return "Napište prosím „byt“, nebo „dům“."; }},
-    {ask: function(){ return ["Ve kterém městě?", Object.keys(PM2).slice(0, 6)]; },
-     take: function(v){ var c = city(v); if (!c) return "Zatím inzerujeme v těchto městech: " + Object.keys(PM2).join(", ") + ". Které z nich?"; P.mesto = c; }},
-    {ask: function(){
-       var parts = []; D.forEach(function(x){ if (x.mesto === P.mesto && x.cast !== x.mesto && parts.indexOf(x.cast) < 0) parts.push(x.cast); });
-       return ["Ve které čtvrti? Přesnou adresu zveřejňovat nebudeme.", parts.slice(0, 5).concat(["Přeskočit"])]; },
-     take: function(v){ v = String(v).trim().slice(0, 40); P.cast = !v || /^p[rř]esko/i.test(v) ? P.mesto : v[0].toUpperCase() + v.slice(1); }},
-    {ask: function(){ return ["Jaká je dispozice?", DISP[P.typ]]; },
-     take: function(v){ var m = nrm(v).replace(/\s/g, "").match(/(\d)\+(kk|\d)/); if (!m) return "Dispozici napište třeba jako 2+kk nebo 3+1."; P.dispozice = m[1] + "+" + m[2]; }},
-    {ask: function(){ return ["Kolik má užitná plocha v m²?", P.typ === "byt" ? ["45", "60", "75", "90"] : ["110", "140", "180"]]; },
-     take: function(v){ var n = parseInt(nrm(v).replace(/\s/g, ""), 10); if (!(n >= 15 && n <= 1000)) return "Napište plochu číslem, třeba 68."; P.plocha = n; }},
-    {ask: function(){ return P.typ === "byt" ? ["V kolikátém je patře?", ["Přízemí", "1", "2", "3", "4", "5"]] : ["Jak velký je pozemek v m²?", ["400", "700", "1000"]]; },
-     take: function(v){
-       var t = nrm(v), n = parseInt(t.replace(/\s/g, ""), 10);
-       if (P.typ === "byt"){ if (/prizem/.test(t)) n = 0; if (!(n >= 0 && n <= 40)) return "Napište číslo patra, nebo „přízemí“."; P.patro = n; }
-       else { if (!(n >= 50 && n <= 100000)) return "Napište velikost pozemku v m², třeba 650."; P.pozemek = n; }
-     }},
-    {ask: function(){ return ["V jakém je stavu?", STAV]; },
-     take: function(v){ var t = nrm(v), s = /novo/.test(t) ? 0 : /rekon/.test(t) ? 1 : /velmi/.test(t) ? 2 : /dobr|udrz/.test(t) ? 3 : -1; if (s < 0) return "Vyberte prosím jednu z možností."; P.stav = STAV[s]; }},
-    {ask: function(){ return ["Co k " + (P.typ === "byt" ? "bytu" : "domu") + " patří? Vyberte vše, co sedí.", VYB.map(function(v){ return {t: v[0].toUpperCase() + v.slice(1), v: v}; }), P.vybava]; },
-     take: function(v){ P.vybava = Array.isArray(v) ? v : VYB.filter(function(o){ return nrm(v).indexOf(nrm(o).slice(0, 5)) > -1; }); }},
-    {ask: function(){
-       var rent = P.nabidka === "pronajem", e = estimate(P);
-       return ["Podle cen v okolí navrhuji <b>" + money2(e, rent) + "</b>" + (rent ? "" : " (rozpětí " + short(e * .93) + " až " + short(e * 1.07) + NB + "Kč)") + ". Použijeme tuhle cenu, nebo napíšete vlastní?",
-         [{t: "Použít " + money2(e, rent), v: e}, "Napíšu vlastní"]]; },
-     take: function(v){
-       var rent = P.nabidka === "pronajem";
-       if (typeof v === "string" && /vlastn/.test(nrm(v))) return {stay: true, note: rent ? "Napište měsíční nájem, třeba 18 500." : "Napište cenu, třeba 6,5 mil."};
-       var n = typeof v === "number" ? v : money(v, rent);
-       if (!(n >= (rent ? 2000 : 2e5) && n <= (rent ? 5e5 : 3e8))) return rent ? "Napište nájem v korunách, třeba 18 500." : "Napište cenu, třeba 6,5 mil. nebo 6 500 000.";
-       P.cena = n;
-       if (rent) P.poplatky = Math.round(P.plocha * 45 / 100) * 100;
-       var r = n / estimate(P) - 1;
-       if (Math.abs(r) > .2) return {note: "Beru. Jen upozorním, že je to asi o " + Math.round(Math.abs(r) * 100) + NB + "% " + (r > 0 ? "víc" : "míň") + " než průměr v okolí, " + (r > 0 ? "takže zájemců může být méně." : "takže se nejspíš rychle ozve hodně lidí.")};
-     }},
-    {ask: function(){ return ["Ještě než inzerát zveřejníme: chcete si k " + (P.nabidka === "prodej" ? "prodeji" : "pronájmu") + " rovnou sjednat pojištění? Můžete vybrat obě možnosti, nebo žádnou.", INS.map(function(i){ return {t: i.n, v: i.k}; }), P.pojisteni]; },
-     take: function(v){
-       if (!Array.isArray(v)){ var t = nrm(v); v = []; if (/majet|nemov|domacn/.test(t)) v.push("majetek"); if (/zvir|pes|psa|koc|mazl/.test(t)) v.push("zvirata"); }
-       P.pojisteni = v; store("rv_ins", v);
-       if (v.length) return {note: "Výborně, nabídku na " + insTxt(v) + " vám pošleme spolu s potvrzením inzerátu."};
-     }},
-    {ask: function(){ return ["Jak vás mají zájemci oslovovat? Stačí jméno a první písmeno příjmení, třeba „Jana N.“", []]; },
-     take: function(v){ v = String(v).trim().replace(/\s+/g, " "); if (v.length < 2 || v.length > 40) return "Napište prosím jméno, třeba „Jana N.“"; P.jmeno = v; }},
-    {ask: function(){
-       if (!P.popis) P.popis = compose(P);
-       if (!P.foto){ var tpl = D.filter(function(x){ return x.typ === P.typ && !x.mine; }); P.foto = tpl[Math.floor(Math.random() * tpl.length)].foto.slice(); }
-       var x = listing();
-       return ['Tady je návrh inzerátu:<div class="ai-card"><img src="' + img(x.foto[0], true) + '" alt=""><div><b>' + priceTxt(x) + '</b><span>' + title(x) + '</span><small>' + esc(loc(x)) + '</small></div></div>' +
-         '<div class="ai-desc">' + desc(x).map(function(p){ return "<p>" + p + "</p>"; }).join("") + '</div>Zveřejníme ho?', ["Zveřejnit", "Přepsat popis", "Začít znovu"]]; },
-     take: function(v){
-       if (P.editing){ P.editing = false; P.popis = tidy(v); return {stay: true, again: true}; }
-       var t = nrm(v);
-       if (/zverej|^ano|^jo\b|^ok/.test(t)){ publish(); return {stay: true}; }
-       if (/prepis|uprav|popis|text/.test(t)){ P.editing = true; return {stay: true, note: "Napište vlastní popis, já ho jen učešu. Klidně v bodech nebo pár větami."}; }
-       if (/znovu|od zacatku/.test(t)){ startPost(); return {stay: true}; }
-       return {stay: true, note: "Napište „zveřejnit“, „přepsat popis“, nebo „začít znovu“."};
-     }}
-  ];
-  function compose(p){
-    var byt = p.typ === "byt", sell = p.nabidka === "prodej";
-    var a = (sell ? "Prodáváme " : "Pronajímáme ") + (byt ? "vlastní byt " : "rodinný dům ") + p.dispozice + " o užitné ploše " + p.plocha + " m² " + (p.cast !== p.mesto ? "v lokalitě " + p.cast + ", " + p.mesto : "ve městě " + p.mesto) + ".";
-    if (byt) a += " Byt je " + (p.patro === 0 ? "v přízemí" : p.patro <= 10 ? (p.patro >= 2 && p.patro <= 4 ? "ve " : "v ") + ORD[p.patro] + " patře" : "v " + p.patro + ". patře") + ".";
-    else a += " K domu patří pozemek " + num(p.pozemek) + " m².";
-    var b = {"Novostavba":"Jde o novostavbu, vše je nové a v záruce.","Po rekonstrukci":"Prošel kompletní rekonstrukcí, stačí se nastěhovat.","Velmi dobrý":"Je ve velmi dobrém stavu a pečlivě udržovaný.","Dobrý":"Je v dobrém stavu, drobné úpravy si můžete udělat podle sebe."}[p.stav];
-    var c = p.vybava.length ? "K " + (byt ? "bytu" : "domu") + " patří " + list(p.vybava) + "." : "";
-    var d = sell ? "Prodáváme sami, bez realitní kanceláře, takže neplatíte žádnou provizi. Prohlídku domluvíme podle vašich možností, klidně i o víkendu."
-      : "Pronajímáme sami, bez realitky a bez provize. Kauce ve výši dvou nájmů, smlouva na rok s možností prodloužení.";
-    return [a + " " + b, c, d].filter(Boolean).join("\n");
-  }
-  function tidy(t){
-    return String(t).split(/\n+|(?:^|\s)[-•*]\s+/).map(function(s){ s = s.trim().replace(/\s+/g, " "); if (!s) return ""; s = s[0].toUpperCase() + s.slice(1); return /[.!?]$/.test(s) ? s : s + "."; }).filter(Boolean).join("\n").slice(0, 2000);
-  }
-  function listing(){
-    var same = D.filter(function(x){ return x.mesto === P.mesto && !x.mine; }), lat = 0, lng = 0;
-    same.forEach(function(x){ lat += x.lat; lng += x.lng; });
-    if (!P.pos) P.pos = same.length ? [lat / same.length + (Math.random() - .5) * .02, lng / same.length + (Math.random() - .5) * .03] : [49.8, 15.5];
-    return {id: P.id || 0, typ: P.typ, nabidka: P.nabidka, dispozice: P.dispozice, plocha: P.plocha, cena: P.cena, poplatky: P.poplatky || null,
-      mesto: P.mesto, cast: P.cast, kraj: same.length ? same[0].kraj : "", lat: P.pos[0], lng: P.pos[1],
-      stav: P.stav, energie: "C", patro: P.typ === "byt" ? P.patro : null, pozemek: P.typ === "dum" ? P.pozemek : null, vybava: P.vybava.slice(), foto: P.foto,
-      dni: 0, vlastnictvi: "Osobní", overeno: false, popis: P.popis, jmeno: P.jmeno, pojisteni: P.pojisteni, mine: true, t: Date.now()};
-  }
-  function publish(){
-    P.id = 9e6 + Date.now() % 1e6;
-    var x = listing();
-    mine.push(x); store("rv_mine", mine); D.unshift(x);
-    flow = null; P = null;
-    var r = parse(); if (r.path === "/" || r.path === "" || r.path === "/nabidka") route();
-    say("Hotovo, inzerát je venku. Najdete ho mezi nabídkami a zájemci vám budou psát napřímo." + (x.pojisteni.length ? " Nabídka na " + insTxt(x.pojisteni) + " vám přijde e-mailem." : "") +
-      '<p class="ai-note">Ukázka: inzerát se uloží jen ve vašem prohlížeči a fotky jsou ilustrační.</p>', [{t: "Zobrazit inzerát", href: "#/inzerat/" + x.id}, "Vložit další"]);
-  }
-  function startPost(){
-    P = {vybava: [], pojisteni: store("rv_ins") || []}; si = 0; flow = true;
-    say("Pojďme na to. Zeptám se na pár věcí a text inzerátu za vás napíšu. Kdykoli můžete napsat „zpět“, nebo „zrušit“.");
-    ask();
-  }
-  function ask(){ var a = STEPS[si].ask(); say(a[0], a[1], a[2]); }
-  function take(v, text){
-    var t = nrm(text);
-    if (/^(zrusit|konec|stop)$/.test(t)){ flow = null; P = null; say("Dobře, rozpracovaný inzerát jsem zahodil. Co dál?", MAIN); return; }
-    if (t === "zpet"){ si = Math.max(0, si - 1); ask(); return; }
-    var r = STEPS[si].take(v);
-    if (typeof r === "string"){ var a = STEPS[si].ask(); say(r, a[1], a[2]); return; }
-    if (r && r.note) say(r.note);
-    if (r && r.again) ask();
-    if (r && r.stay) return;
-    si++; ask();
-  }
-
-  /* ---- free questions ---- */
   function answer(text){
     var t = nrm(text), c = city(t);
     var m2 = t.match(/(\d+)\s*(m2|m²|metr|m\b)/);
     if (/^(ahoj|dobry den|cau|zdravim|nazdar|hello|hi)\b/.test(t) && t.length < 20) return say("Dobrý den! S čím vám můžu pomoct?", MAIN);
     if (/diky|dekuji|dik\b/.test(t)) return say("Rádo se stalo. Kdyby bylo potřeba ještě něco, jsem tady.", MAIN);
-    if (/vloz|inzer.*(podat|pridat)|(podat|pridat).*inzer|zverejn|chci (prodat|pronajmout(?! si))|prodam|prodavam|pronajmu|pronajimam/.test(t)) return startPost();
+    if (/vloz|inzer.*(podat|pridat)|(podat|pridat).*inzer|zverejn|chci (prodat|pronajmout(?! si))|prodam|prodavam|pronajmu|pronajimam/.test(t)){
+      go("#/vlozit");
+      return say("Otevřel jsem formulář pro vložení inzerátu. Cenu vám v něm doporučíme podle okolí a popis za vás napíše tlačítko „Napsat popis za mě“.", [{t: "Otevřít formulář", href: "#/vlozit"}]);
+    }
     if (/pojist|zvir|pes\b|psa\b|kock|mazl/.test(t))
-      return say("Před prodejem, koupí i nastěhováním si u nás můžete vybrat:<p><b>Pojištění majetku</b>: " + INS[0].d + "</p><p><b>Pojištění zvířat</b>: " + INS[1].d + "</p>Zvolit je můžete na stránce pro majitele, u každého inzerátu ve zprávě majiteli, nebo rovnou při vkládání inzerátu.",
-        [{t: "Vybrat pojištění", href: "#/majitele#pojisteni"}, "Vložit inzerát"]);
+      return say("Před prodejem, koupí i nastěhováním si u nás můžete vybrat:<p><b>Pojištění majetku</b>: " + INS[0].d + "</p><p><b>Pojištění zvířat</b>: " + INS[1].d + "</p>Zvolit je můžete při vkládání inzerátu, u každého inzerátu ve zprávě majiteli, nebo na stránce pro majitele.",
+        [{t: "Vybrat pojištění", href: "#/majitele#pojisteni"}, {t: "Vložit inzerát", href: "#/vlozit"}]);
     if (/odhad|kolik (stoji|je|by)|hodnot|za kolik/.test(t) && !/inzer/.test(t)){
       if (c && m2){
         var dum = /\bdum|\bdomu/.test(t), n = +m2[1], v = PM2[c][0] * (dum && c !== "Praha" ? .82 : 1) * n;
-        return say((dum ? "Dům" : "Byt") + " o " + n + NB + "m² (" + c + ") se nabízí zhruba za <b>" + short(v) + NB + "Kč</b>, pronájem asi za " + num(Math.round(PM2[c][1] * n / 100) * 100) + NB + "Kč měsíčně. Přesnější odhad podle stavu a vybavení spočítá kalkulačka.", [{t: "Otevřít kalkulačku", href: "#/majitele#odhad"}, "Vložit inzerát"]);
+        return say((dum ? "Dům" : "Byt") + " o " + n + NB + "m² (" + c + ") se nabízí zhruba za <b>" + short(v) + NB + "Kč</b>, pronájem asi za " + num(Math.round(PM2[c][1] * n / 100) * 100) + NB + "Kč měsíčně. Přesnější odhad podle stavu a vybavení spočítá kalkulačka.",
+          [{t: "Otevřít kalkulačku", href: "#/majitele#odhad"}, {t: "Vložit inzerát", href: "#/vlozit?mesto=" + encodeURIComponent(c) + "&typ=" + (dum ? "dum" : "byt") + "&plocha=" + n}]);
       }
       return say("Napište mi město a plochu, třeba „byt 65 m² v Plzni“, a řeknu vám orientační cenu. Nebo zkuste podrobnou kalkulačku.", [{t: "Otevřít kalkulačku", href: "#/majitele#odhad"}]);
     }
-    if (/proviz|cenik|kolik stoji inzer|poplat|zdarma|zaplat/.test(t)) return say("Základní inzerát je zdarma na 30 dní. Balíček Komplet s profi fotkami stojí 2" + NB + "490" + NB + "Kč, s advokátem a úschovou 9" + NB + "900" + NB + "Kč. Žádnou provizi z ceny neplatíte.", [{t: "Ceník", href: "#/majitele#cenik"}, "Vložit inzerát"]);
+    if (/proviz|cenik|kolik stoji inzer|poplat|zdarma|zaplat/.test(t)) return say("Základní inzerát je zdarma na 30 dní. Balíček Komplet s profi fotkami stojí 2" + NB + "490" + NB + "Kč, s advokátem a úschovou 9" + NB + "900" + NB + "Kč. Žádnou provizi z ceny neplatíte.", [{t: "Ceník", href: "#/majitele#cenik"}, {t: "Vložit inzerát", href: "#/vlozit"}]);
     if (/hypo|splat|uver/.test(t)) return say("U každého bytu na prodej je hypoteční kalkulačka. Nastavíte vlastní zdroje, dobu splácení a úrok a hned uvidíte měsíční splátku.", ["Hledám bydlení"]);
     if (/makler|realitk|\brk\b/.test(t)) return say("Makléři mají u nás zakázáno nabízet služby přes zprávy u inzerátu. Když se vám nějaký ozve, nahlaste to jedním kliknutím a účet zablokujeme.", MAIN);
     if (/najemnik|overen|exeku|insolv/.test(t)) return say("Nájemníky prověříme: totožnost, registr exekucí, insolvencí a dlužníků. Výsledek uvidíte dřív, než podepíšete smlouvu.", MAIN);
@@ -694,7 +706,7 @@ var bot = (function(){
         res.slice(0, 3).map(function(x){ return '<a href="#/inzerat/' + x.id + '"><b>' + priceTxt(x) + '</b><span>' + title(x) + ", " + esc(loc(x)) + '</span></a>'; }).join("") + "</div>",
         [{t: "Zobrazit všech " + res.length, href: href}]);
     }
-    say("Tomu úplně nerozumím. Umím vložit inzerát, odhadnout cenu, najít bydlení a poradit s pojištěním, provizí nebo smlouvou.", MAIN);
+    say("Tomu úplně nerozumím. Umím najít bydlení, odhadnout cenu a poradit s inzerátem, pojištěním, provizí nebo smlouvou.", MAIN);
   }
 
   build();
@@ -702,10 +714,6 @@ var bot = (function(){
 })();
 
 /* ---------- global events ---------- */
-document.addEventListener("click", function(e){
-  var a = e.target.closest("[data-assist]");
-  if (a){ e.preventDefault(); bot.open(a.getAttribute("data-assist")); }
-});
 document.addEventListener("change", function(e){
   if (e.target.name !== "ins") return;
   store("rv_ins", $$("[name=ins]:checked", e.target.closest(".ins")).map(function(c){ return c.value; }));
