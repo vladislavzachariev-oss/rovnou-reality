@@ -460,7 +460,7 @@ function detail(id){
   }
   if (window.L){
     dmap = L.map("dmap", {scrollWheelZoom: false}).setView([x.lat, x.lng], 14); tiles(dmap);
-    L.circle([x.lat, x.lng], {radius: 260, color: "#2340d0", weight: 2, fillColor: "#2340d0", fillOpacity: .12}).addTo(dmap);
+    L.circle([x.lat, x.lng], {radius: 260, color: "#d7343f", weight: 2, fillColor: "#d7343f", fillOpacity: .12}).addTo(dmap);
   }
 }
 
