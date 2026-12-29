@@ -55,6 +55,17 @@ var INS = [{k: "majetek", n: "Pojištění majetku", g: "majetku", d: "Nemovitos
 function insPick(){ var on = store("rv_ins") || []; return INS.map(function(i){ return '<label class="ins-o"><input type="checkbox" name="ins" value="' + i.k + '"' + (on.indexOf(i.k) > -1 ? " checked" : "") + '><span><b>' + T(i.n) + '</b><small>' + T(i.d) + '</small></span></label>'; }).join(""); }
 function insTxt(ks){ return T("pojištění {x}", {x: list(INS.filter(function(i){ return ks.indexOf(i.k) > -1; }).map(function(i){ return T(i.g); }))}); }
 function isFav(id){ return favs.indexOf(id) > -1; }
+/* membership: demo only, the chosen plan and bought video tours live in this browser */
+var PLANS = [
+  {k: "free", n: "Zdarma", p: 0, f: ["Hlavní fotka u každého inzerátu", "Popis, parametry a mapa", "Zprávy majitelům", "Ukládání oblíbených"]},
+  {k: "plus", n: "Plus", p: 149, f: ["Všechny fotky u všech inzerátů", "Upozornění na nové inzeráty hned, jak vyjdou", "Vše z plánu Zdarma"]},
+  {k: "premium", n: "Premium", p: 349, f: ["Všechny video prohlídky v ceně", "Všechny fotky a okamžitá upozornění", "Výpis z katastru ke 3 inzerátům měsíčně"]}];
+var VIDEO_PRICE = 79, VIDEOS = {101: 1, 102: 1};
+function plan(){ var k = store("rv_plan"); return k === "plus" || k === "premium" ? k : "free"; }
+function planName(k){ return T(PLANS.filter(function(x){ return x.k === k; })[0].n); }
+function seeAll(x){ return x.mine || plan() !== "free"; }
+function hasVideo(x){ return !!VIDEOS[x.id]; }
+function canWatch(x){ return plan() === "premium" || (store("rv_videos") || []).indexOf(x.id) > -1; }
 function toast(t){ var el = $(".toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(function(){ el.classList.remove("show"); }, 2600); }
 function updFavCount(){ var c = $(".fav-count"); c.textContent = favs.length; c.hidden = !favs.length; }
 var HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>';
@@ -112,7 +123,7 @@ function compose(p){
 function card(x){
   return '<article class="card rv" data-id="' + x.id + '">' +
     '<div class="c-img"><img src="' + img(x.foto[0], true) + '" alt="' + esc(title(x)) + '" loading="lazy" width="640" height="427">' +
-    '<div class="c-tags">' + (x.mine ? '<span class="tag tag-a">' + T("Váš inzerát") + '</span>' : "") + (!x.mine && x.dni <= 1 ? '<span class="tag tag-a">' + ago(x.dni) + '</span>' : "") + (x.overeno ? '<span class="tag">' + T("Ověřený majitel") + '</span>' : "") + '</div>' +
+    '<div class="c-tags">' + (x.mine ? '<span class="tag tag-a">' + T("Váš inzerát") + '</span>' : "") + (!x.mine && x.dni <= 1 ? '<span class="tag tag-a">' + ago(x.dni) + '</span>' : "") + (x.overeno ? '<span class="tag">' + T("Ověřený majitel") + '</span>' : "") + (hasVideo(x) ? '<span class="tag">▶ ' + T("Video prohlídka") + '</span>' : "") + '</div>' +
     '<button class="fav' + (isFav(x.id) ? " on" : "") + '" data-fav="' + x.id + '" aria-label="' + T("Uložit inzerát") + '" aria-pressed="' + isFav(x.id) + '">' + HEART + '</button></div>' +
     '<div class="c-body"><div class="c-price">' + price(x) + '</div><div class="c-title">' + title(x) + '</div><div class="c-loc">' + esc(loc(x)) + '</div>' +
     '<div class="c-meta"><span>' + (x.typ === "byt" ? floor(x) : T("Pozemek") + " " + num(x.pozemek) + NB + "m²") + '</span><span>' + T(x.stav) + '</span>' + (x.nabidka === "prodej" ? '<span>' + kc(x.cena / x.plocha) + '/m²</span>' : "") + '</div></div>' +
@@ -143,11 +154,14 @@ function route(keepScroll){
   else if (r.path === "/majitele") owners();
   else if (r.path === "/vlozit") postPage(r.q);
   else if (r.path === "/oblibene") favPage();
+  else if (r.path === "/pozvi") refPage();
+  else if (r.path === "/clenstvi") memberPage();
   else home();
   $$(".nav a").forEach(function(a){
     var k = a.getAttribute("data-nav"), on = false;
     if (r.path === "/nabidka") on = (k === (r.q.nabidka || "prodej"));
     if (r.path === "/vlozit") on = k === "vlozit";
+    if (r.path === "/clenstvi") on = k === "clenstvi";
     if (r.path === "/majitele") on = (k === "majitele" && r.anchor !== "odhad") || (k === "odhad" && r.anchor === "odhad");
     a.classList.toggle("on", on);
   });
@@ -367,16 +381,21 @@ function detail(id){
         '<div class="calc-out"><span>' + T("Měsíční splátka") + '</span><b id="c-out"></b></div><p class="calc-note" id="c-note"></p></div>'
     : '<div class="box"><h3 style="font-size:18px;margin-bottom:14px">' + T("Měsíční náklady") + '</h3><div class="cost"><div><span>' + T("Nájem") + '</span><b>' + kc(x.cena) + '</b></div><div><span>' + T("Zálohy na služby a energie") + '</span><b>' + kc(x.poplatky) + '</b></div><div><span>' + T("Celkem měsíčně") + '</span><span>' + kc(x.cena + x.poplatky) + '</span></div></div><p class="calc-note">' + T("Vratná kauce {k}. Žádná provize realitce.", {k: kc(x.cena * 2)}) + '</p></div>';
   var avg = (PM2[x.mesto]||[80000])[0], rel = (x.cena / x.plocha) / avg - 1;
+  var locked = !seeAll(x) && x.foto.length > 1;
 
   app.innerHTML =
   '<div class="wrap"><nav class="crumbs" aria-label="' + T("Drobečková navigace") + '"><a href="#/">' + T("Úvod") + '</a><span>/</span><a href="#/nabidka?nabidka=' + x.nabidka + '">' + T(sell ? "Prodej" : "Pronájem") + '</a><span>/</span><a href="#/nabidka?nabidka=' + x.nabidka + '&mesto=' + encodeURIComponent(x.mesto) + '">' + x.mesto + '</a></nav>' +
-  '<div class="gal" data-n="' + Math.min(5, x.foto.length) + '">' + x.foto.slice(0, 5).map(function(f, i){ return '<button class="g" data-lb="' + i + '" aria-label="' + T("Fotka {n}", {n: i+1}) + '"><img src="' + img(f, i > 0) + '" alt="' + esc(title(x)) + ', ' + T("fotka {n}", {n: i+1}) + '"' + (i ? ' loading="lazy"' : "") + '></button>'; }).join("") +
-    '<button class="btn btn-line btn-sm gal-all" data-lb="0">' + T("Všech {n} fotek", {n: x.foto.length}) + '</button></div>' +
+  '<div class="gal' + (locked ? " locked" : "") + '" data-n="' + Math.min(5, x.foto.length) + '">' + x.foto.slice(0, 5).map(function(f, i){
+      if (locked && i) return '<a class="g g-lock" href="#/clenstvi" aria-label="' + T("Fotka {n} je jen pro členy", {n: i+1}) + '"><img src="' + img(f, true) + '" alt="" loading="lazy"></a>';
+      return '<button class="g" data-lb="' + i + '" aria-label="' + T("Fotka {n}", {n: i+1}) + '"><img src="' + img(f, i > 0) + '" alt="' + esc(title(x)) + ', ' + T("fotka {n}", {n: i+1}) + '"' + (i ? ' loading="lazy"' : "") + '></button>'; }).join("") +
+    (locked ? '<div class="gal-lock"><b>' + T("Dalších {n} fotek jen pro členy", {n: x.foto.length - 1}) + '</b><span>' + T("Hlavní fotku vidí každý. Ostatní odemknete členstvím Plus nebo Premium.") + '</span><a class="btn btn-a btn-sm" href="#/clenstvi">' + T("Odemknout od {p} měsíčně", {p: kc(PLANS[1].p)}) + '</a></div>'
+      : '<button class="btn btn-line btn-sm gal-all" data-lb="0">' + T("Všech {n} fotek", {n: x.foto.length}) + '</button>') + '</div>' +
   '<div class="det"><div>' +
     '<div class="det-h"><h1>' + title(x) + '</h1><div class="loc">' + esc(loc(x)) + (x.kraj ? ', ' + T(x.kraj) : "") + '</div>' +
       '<div class="det-tags">' + (x.overeno ? '<span class="tag tag-ok">' + T("Ověřený majitel") + '</span>' : "") + '<span class="tag">' + T("Bez provize") + '</span><span class="tag">' + ago(x.dni) + '</span></div></div>' +
     '<div class="facts"><div><small>' + T("Cena") + '</small><b>' + priceTxt(x) + '</b></div><div><small>' + T("Plocha") + '</small><b>' + x.plocha + NB + 'm²</b></div><div><small>' + T(sell ? "Cena za m²" : "Za m² měsíčně") + '</small><b>' + kc(x.cena / x.plocha) + '</b></div><div><small>' + T(x.typ === "dum" ? "Pozemek" : "Patro") + '</small><b>' + (x.typ === "dum" ? num(x.pozemek) + NB + "m²" : floor(x)) + '</b></div></div>' +
     '<h2>' + T("Popis od majitele") + '</h2><div class="desc">' + d.map(function(p){ return "<p>" + p + "</p>"; }).join("") + '</div>' +
+    (hasVideo(x) ? '<h2>' + T("Video prohlídka") + '</h2><div class="vid" id="vid"></div>' : "") +
     '<h2>' + T("Parametry") + '</h2><div class="params">' + params.map(function(p){ return '<div><span>' + p[0] + '</span><b>' + p[1] + '</b></div>'; }).join("") + '</div>' +
     '<h2>' + T("Kde to je") + '</h2><div class="dmap-box"><div id="dmap"></div></div>' +
     (sell ? '<h2>' + T("Cena v okolí") + '</h2><p class="desc">' + T(x.typ === "byt" ? "Průměrná nabídková cena bytů v lokalitě {m} je {p}/m²." : "Průměrná nabídková cena domů v lokalitě {m} je {p}/m².", {m: x.mesto, p: kc(avg)}) + " " +
@@ -392,6 +411,17 @@ function detail(id){
   '</div>' +
   '<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="' + T("Fotky") + '"><img alt=""><button class="lb-x" aria-label="' + T("Zavřít") + '">✕</button><button class="lb-p" aria-label="' + T("Předchozí") + '">‹</button><button class="lb-n" aria-label="' + T("Další") + '">›</button><div class="lb-c"></div></div>';
 
+  function vid(){
+    var v = $("#vid"); if (!v) return;
+    if (canWatch(x)){ v.innerHTML = '<video controls playsinline preload="none" poster="video/' + x.id + '.jpg" src="video/' + x.id + '.mp4"></video>'; return; }
+    v.innerHTML = '<img src="video/' + x.id + '.jpg" alt=""><div class="vid-lock"><span class="vid-play" aria-hidden="true">▶</span><b>' + T("Projděte si byt z gauče") + '</b><span>' + T("Zhruba 20vteřinová video prohlídka všech místností.") + '</span>' +
+      '<div class="vid-act"><button class="btn btn-a" id="vid-buy" type="button">' + T("Odemknout za {p}", {p: kc(VIDEO_PRICE)}) + '</button><a class="btn btn-line" href="#/clenstvi">' + T("V ceně Premium") + '</a></div><small>' + T("Jednorázová platba za tento inzerát, bez předplatného.") + '</small></div>';
+    $("#vid-buy").onclick = function(){
+      var b = store("rv_videos") || []; b.push(x.id); store("rv_videos", b);
+      toast(T("Ukázka: video je odemčené, žádná platba neproběhla.")); vid();
+    };
+  }
+  vid();
   function favLbl(){ $("#det-fav").textContent = T(isFav(x.id) ? "Uloženo v oblíbených" : "Uložit do oblíbených"); }
   favLbl(); $("#det-fav").addEventListener("click", function(){ setTimeout(favLbl, 0); });
   $("#contact").onsubmit = function(e){
@@ -459,9 +489,9 @@ function owners(){
   '<section class="sec" id="pojisteni"><div class="sec-h"><div><h2>' + T("Pojištění, které vyřešíte předem") + '</h2><p>' + T("Než prodáte, koupíte nebo se nastěhujete, vyberte si pojištění. Nabídku od partnerské pojišťovny dostanete spolu s potvrzením inzerátu nebo prohlídky.") + '</p></div></div>' +
     '<div class="ins ins-big">' + insPick() + '</div><div class="ins-cta"><button class="btn btn-a" id="ins-go">' + T("Chci nabídku pojištění") + '</button></div></section>' +
 
-  '<section class="sec" id="cenik"><div class="sec-h"><div><h2>' + T("Ceník inzerce") + '</h2><p>' + T("Platíte jednou za inzerát. Žádná provize z prodejní ceny.") + '</p></div></div><div class="price">' +
+  '<section class="sec" id="cenik"><div class="sec-h"><div><h2>' + T("Ceník inzerce") + '</h2><p>' + T("Platíte jednou za inzerát. Žádná provize z prodejní ceny.") + ' <a class="lnk" href="#/pozvi">' + T("Pozvěte kamaráda a oba máte 3 měsíce zdarma") + '</a></p></div></div><div class="price">' +
     '<div class="pr rv"><h3>' + T("Základ") + '</h3><div class="p">' + kc(0) + '</div><ul><li>' + T("Inzerát na 30 dní") + '</li><li>' + T("Až 20 fotek") + '</li><li>' + T("Zprávy od zájemců") + '</li></ul><button class="btn btn-line" data-demo>' + T("Vybrat") + '</button></div>' +
-    '<div class="pr top rv"><h3>' + T("Komplet") + '</h3><div class="p">' + kc(2490) + ' <small>' + T("jednorázově") + '</small></div><ul><li>' + T("Inzerát do prodeje") + '</li><li>' + T("Profesionální fotky a půdorys") + '</li><li>' + T("Zveřejnění na dalších portálech") + '</li><li>' + T("Odhad ceny odhadcem") + '</li></ul><button class="btn btn-a" data-demo>' + T("Vybrat") + '</button></div>' +
+    '<div class="pr top rv"><h3>' + T("Komplet") + '</h3><div class="p">' + kc(2490) + ' <small>' + T("jednorázově") + '</small></div><ul><li>' + T("Inzerát do prodeje") + '</li><li>' + T("Profesionální fotky a půdorys") + '</li><li>' + T("Video prohlídka z vašich fotek") + '</li><li>' + T("Zveřejnění na dalších portálech") + '</li><li>' + T("Odhad ceny odhadcem") + '</li></ul><button class="btn btn-a" data-demo>' + T("Vybrat") + '</button></div>' +
     '<div class="pr rv"><h3>' + T("S advokátem") + '</h3><div class="p">' + kc(9900) + ' <small>' + T("jednorázově") + '</small></div><ul><li>' + T("Vše z balíčku Komplet") + '</li><li>' + T("Kupní smlouva a úschova") + '</li><li>' + T("Návrh na vklad do katastru") + '</li></ul><button class="btn btn-line" data-demo>' + T("Vybrat") + '</button></div></div></section>' +
 
   '<section class="sec"><div class="sec-h"><div><h2>' + T("Časté otázky") + '</h2></div></div><div class="faq">' +
@@ -497,6 +527,84 @@ function favPage(){
     '<div class="grid">' + (list.length ? list.map(card).join("") : '<div class="empty"><h3>' + T("Seznam je prázdný") + '</h3><p>' + T("Když se vám nějaký byt nebo dům zalíbí, klikněte na srdíčko na jeho fotce.") + '</p><a class="btn btn-dark" href="#/nabidka">' + T("Procházet nabídky") + '</a></div>') + '</div></div>';
 }
 
+/* ---------- membership ---------- */
+function memberPage(){
+  var cur = plan();
+  app.innerHTML =
+  '<div class="wrap"><div class="res-top"><div><h1>' + T("Členství pro ty, kdo hledají bydlení") + '</h1><p>' + T("Hlavní fotku a všechny údaje vidí každý zdarma. Se členstvím uvidíte všechny fotky, dostanete upozornění jako první a v Premium i video prohlídky.") + '</p></div></div>' +
+  '<div class="price">' + PLANS.map(function(pl){
+    var on = pl.k === cur;
+    return '<div class="pr' + (pl.k === "plus" ? " top" : "") + ' rv">' + (pl.k === "plus" ? '<span class="pr-flag">' + T("Nejoblíbenější") + '</span>' : "") + '<h3>' + T(pl.n) + '</h3><div class="p">' + kc(pl.p) + (pl.p ? ' <small>' + T("měsíčně") + '</small>' : "") + '</div>' +
+      '<ul>' + pl.f.map(function(f){ return "<li>" + T(f) + "</li>"; }).join("") + '</ul>' +
+      (on ? '<button class="btn btn-line" disabled>' + T("Váš současný plán") + '</button>' : '<button class="btn ' + (pl.k === "plus" ? "btn-a" : "btn-line") + '" data-plan="' + pl.k + '">' + (pl.p ? T("Vybrat {n}", {n: T(pl.n)}) : T("Přejít na Zdarma")) + '</button>') + '</div>';
+  }).join("") + '</div>' +
+  '<p class="pr-note">' + T("Ceny jsou včetně DPH. Předplatné se platí měsíčně a zrušíte ho kdykoli jedním kliknutím, bez výpovědní lhůty a bez poplatku. Před každým obnovením vám pošleme připomínku e-mailem.") + '</p>' +
+
+  '<section class="sec"><div class="sec-h"><div><h2>' + T("Video prohlídka bez členství") + '</h2><p>' + T("Nechcete předplatné? Video prohlídku jednoho inzerátu si odemknete jednorázově za {p}. U inzerátů s videem uvidíte štítek Video prohlídka.", {p: kc(VIDEO_PRICE)}) + '</p></div></div>' +
+    '<div class="grid">' + D.filter(hasVideo).map(card).join("") + '</div></section>' +
+
+  '<section class="sec"><div class="sec-h"><div><h2>' + T("Časté otázky") + '</h2></div></div><div class="faq">' +
+    '<details><summary>' + T("Platí majitelé za to, že fotky skryjete?") + '</summary><p>' + T("Ne. Majitel vkládá inzerát za stejných podmínek jako dřív a hlavní fotka, cena i popis jsou vidět všem. Členství platí jen ten, kdo hledá a chce víc.") + '</p></details>' +
+    '<details><summary>' + T("Jak členství zruším?") + '</summary><p>' + T("Na této stránce kliknete na Přejít na Zdarma. Členství doběhne do konce zaplaceného měsíce a nic dalšího se nestrhne.") + '</p></details>' +
+    '<details><summary>' + T("Mohu odstoupit od smlouvy?") + '</summary><p>' + T("Ano, do 14 dnů od zakoupení bez udání důvodu. Pokud jste členství už začali používat, vrátíme poměrnou část ceny.") + '</p></details>' +
+  '</div></section></div>';
+
+  $$("[data-plan]").forEach(function(b){ b.onclick = function(){
+    var k = b.getAttribute("data-plan"); store("rv_plan", k);
+    toast(k === "free" ? T("Přešli jste na plán Zdarma.") : T("Ukázka: plán {n} je aktivní, žádná platba neproběhla.", {n: planName(k)}));
+    memberPage(); reveal();
+  }; });
+}
+
+/* ---------- invite a friend ---------- */
+function refCode(){
+  var c = store("rv_ref_code");
+  if (!c){ c = ""; for (var i = 0; i < 6; i++) c += "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]; store("rv_ref_code", c); }
+  return c;
+}
+function refPage(){
+  var link = location.href.split("#")[0] + "#/vlozit?ref=" + refCode();
+  var msg = T("Prodávám a pronajímám bez realitky přes StopRK. Přes můj odkaz máš inzerát na 3 měsíce zdarma:") + " " + link;
+  var rule = function(t){ return "<li>" + t + "</li>"; };
+  app.innerHTML =
+  '<div class="wrap"><section class="own-hero"><div><h1>' + T("Pozvěte kamaráda a oba máte 3 měsíce zdarma") + '</h1><p>' + T("Znáte někoho, kdo prodává nebo pronajímá byt či dům? Pošlete mu svůj odkaz. On dostane inzerát na 3 měsíce zdarma a vy si za každého pozvaného prodloužíte svůj inzerát o 3 měsíce zdarma.") + '</p>' +
+    '<div class="aud-links"><a class="btn btn-line" href="#/pozvi#pravidla">' + T("Pravidla akce") + '</a></div></div>' +
+    '<div class="box ref-box rv"><small>' + T("Váš odkaz pro kamarády") + '</small><div class="ref-link"><input class="inp" id="ref-link" readonly value="' + esc(link) + '" aria-label="' + T("Váš odkaz pro kamarády") + '"><button class="btn btn-a" id="ref-copy" type="button">' + T("Kopírovat") + '</button></div>' +
+    '<div class="ref-share">' + (navigator.share ? '<button class="btn btn-dark" id="ref-share" type="button">' + T("Sdílet") + '</button>' : '') +
+      '<a class="btn btn-line" target="_blank" rel="noopener" href="https://wa.me/?text=' + encodeURIComponent(msg) + '">WhatsApp</a>' +
+      '<a class="btn btn-line" href="mailto:?subject=' + encodeURIComponent(T("Inzerát bez realitky na 3 měsíce zdarma")) + '&body=' + encodeURIComponent(msg) + '">' + T("E-mail") + '</a></div>' +
+    '<p class="hint">' + T("Odkaz posíláte sami a jen lidem, které znáte. Jejich kontakty od vás nechceme.") + '</p></div></section>' +
+
+  '<section class="sec"><div class="sec-h"><div><h2>' + T("Jak to funguje") + '</h2></div></div><div class="how">' +
+    '<div class="how-c rv"><b>1</b><h3>' + T("Pošlete odkaz") + '</h3><p>' + T("Zkopírujte ho nebo sdílejte přes WhatsApp či e-mail. Kolik kamarádů pozvete, je na vás.") + '</p></div>' +
+    '<div class="how-c rv"><b>2</b><h3>' + T("Kamarád vloží inzerát") + '</h3><p>' + T("Přes váš odkaz mu základní inzerát poběží 3 měsíce místo 30 dní, a to zdarma.") + '</p></div>' +
+    '<div class="how-c rv"><b>3</b><h3>' + T("Vy dostanete 3 měsíce") + '</h3><p>' + T("Jakmile kamarádův inzerát zveřejníme, prodloužíme ten váš o 3 měsíce zdarma.") + '</p></div></div></section>' +
+
+  '<section class="sec" id="pravidla"><div class="sec-h"><div><h2>' + T("Pravidla akce") + '</h2><p>' + T("Akce „Pozvi kamaráda“ platí od 1. 1. 2027 do 30. 6. 2027.") + '</p></div></div><div class="box ref-rules"><ol>' +
+    rule(T("Akci pořádá provozovatel portálu StopRK. Zúčastnit se může každá svéprávná fyzická osoba, která na StopRK nabízí vlastní nemovitost.")) +
+    rule(T("Pozvaný kamarád musí být na StopRK nový a inzerát musí vložit přes váš odkaz do 30 dnů od prvního otevření odkazu.")) +
+    rule(T("Kamarád získá základní inzerát na 3 měsíce místo 30 dní zdarma. Vy získáte prodloužení svého základního inzerátu o 3 měsíce zdarma, jakmile kamarádův inzerát zveřejníme.")) +
+    rule(T("Odměnu lze získat nejvýš za 4 pozvané, tedy až 12 měsíců inzerce zdarma. Nedá se vyměnit za peníze ani převést na jiného člověka.")) +
+    rule(T("Akce není určena realitním kancelářím a makléřům. Pozvat sám sebe, zakládat falešné účty nebo inzeráty vede ke ztrátě odměny.")) +
+    rule(T("Odkaz posílejte jen lidem, které znáte, a ne hromadně. Kontakty pozvaných nesbíráme, k pozvánce zpracujeme jen kód odkazu.")) +
+    rule(T("Po skončení 3 měsíců inzerát nezdražujeme ani automaticky neprodlužujeme za poplatek. Rozhodnete se sami, jestli budete pokračovat.")) +
+    rule(T("Akci můžeme ukončit nebo změnit, odměny získané do té doby ale zůstávají v platnosti. Dotazy pište na info@stoprk.example.")) +
+  '</ol></div></section>' +
+
+  '<section class="sec"><div class="sec-h"><div><h2>' + T("Časté otázky") + '</h2></div></div><div class="faq">' +
+    '<details><summary>' + T("Co přesně znamená 3 měsíce zdarma?") + '</summary><p>' + T("Základní inzerát běžně běží 30 dní. Přes pozvánku poběží 90 dní a nic za něj neplatíte. Placené balíčky Komplet a S advokátem do akce nespadají.") + '</p></details>' +
+    '<details><summary>' + T("Kolik kamarádů můžu pozvat?") + '</summary><p>' + T("Kolik chcete. Odměnu dostanete za první 4, kteří vloží inzerát.") + '</p></details>' +
+    '<details><summary>' + T("Musí kamarád něco platit?") + '</summary><p>' + T("Ne. Za základní inzerát neplatí nic a po 3 měsících se mu nic samo nezpoplatní.") + '</p></details>' +
+  '</div></section></div>';
+
+  $("#ref-copy").onclick = function(){
+    var inp = $("#ref-link"), ok = function(){ toast(T("Odkaz je zkopírovaný")); };
+    if (navigator.clipboard) navigator.clipboard.writeText(inp.value).then(ok, function(){ inp.select(); });
+    else { inp.select(); try { document.execCommand("copy"); ok(); } catch(e){} }
+  };
+  if ($("#ref-share")) $("#ref-share").onclick = function(){ navigator.share({title: "StopRK", text: msg}).catch(function(){}); };
+}
+
 /* ---------- post a listing ---------- */
 var STAV = ["Novostavba", "Po rekonstrukci", "Velmi dobrý", "Dobrý"];
 var VYB = ["balkon", "terasa", "lodžie", "sklep", "parkování", "garáž", "výtah", "zahrada"];
@@ -530,7 +638,11 @@ function postPage(q){
   var floors = '<option value="0">' + T("Přízemí") + '</option>'; for (var i = 1; i <= 20; i++) floors += '<option value="' + i + '"' + (i === 2 ? " selected" : "") + '>' + T("{n}. patro", {n: i, n1: i + 1}) + '</option>';
   var vq = (q.vybava || "").split(",");
 
+  /* a visitor who came through someone's invite link keeps the code in this browser */
+  if (q.ref && q.ref !== store("rv_ref_code")) store("rv_ref_from", q.ref);
+  var invited = !!store("rv_ref_from");
   app.innerHTML = '<div class="wrap"><div class="res-top"><div><h1>' + T("Vložit inzerát") + '</h1><p>' + T("Vyplníte pár údajů, popis vám napíšeme a cenu doporučíme podle okolí. Bez provize.") + '</p></div></div>' +
+  (invited ? '<div class="ref-note">' + T("Přišli jste přes pozvánku od kamaráda, váš inzerát poběží 3 měsíce zdarma.") + ' <a href="#/pozvi#pravidla">' + T("Pravidla akce") + '</a></div>' : '') +
   '<form class="post" id="post"><div class="post-main">' +
     sec(1, T("Co nabízíte"), '<div class="post-row">' + radios("nabidka", [["prodej", T("Prodej")], ["pronajem", T("Pronájem")]], q.nabidka === "pronajem" ? "pronajem" : "prodej") + radios("typ", [["byt", T("Byt")], ["dum", T("Dům")]], q.typ === "dum" ? "dum" : "byt") + '</div>') +
     sec(2, T("Kde to je"), '<div class="post-two"><label>' + T("Město") + '<select class="inp" name="mesto">' + Object.keys(PM2).map(function(c){ return '<option' + (c === q.mesto ? " selected" : "") + '>' + c + '</option>'; }).join("") + '</select></label>' +
@@ -724,6 +836,7 @@ var bot = (function(){
       }
       return say(T("Napište mi město a plochu, třeba „byt 65 m² v Plzni“, a řeknu vám orientační cenu. Nebo zkuste podrobnou kalkulačku."), [{t: T("Otevřít kalkulačku"), href: "#/majitele#odhad"}]);
     }
+    if (/clenstv|predplat|premium|membership|subscri|членств|підписк|fotk.*skryt|video/.test(t)) return say(T("Hlavní fotku vidí každý zdarma. Členství Plus za {a} měsíčně odemkne všechny fotky, Premium za {b} i video prohlídky. Video jednoho inzerátu odemknete i jednorázově za {c}.", {a: kc(149), b: kc(349), c: kc(VIDEO_PRICE)}), [{t: T("Ceník členství"), href: "#/clenstvi"}]);
     if (/proviz|cenik|kolik stoji inzer|poplat|zdarma|zaplat|fee|commission|pricing|cost to|free|комісі|ціна оголош|безкоштов|скільки кошту/.test(t)) return say(T("Základní inzerát je zdarma na 30 dní. Balíček Komplet s profi fotkami stojí {a}, s advokátem a úschovou {b}. Žádnou provizi z ceny neplatíte.", {a: kc(2490), b: kc(9900)}), [{t: T("Ceník"), href: "#/majitele#cenik"}, post]);
     if (/hypo|splat|uver|mortgage|loan|іпотек|кредит/.test(t)) return say(T("U každého bytu na prodej je hypoteční kalkulačka. Nastavíte vlastní zdroje, dobu splácení a úrok a hned uvidíte měsíční splátku."), [T("Hledám bydlení")]);
     if (/makler|realitk|(^|[^a-z])rk(?![a-z])|agent|broker|рієлтор|ріелтор|риелтор|маклер/.test(t)) return say(T("Makléři mají u nás zakázáno nabízet služby přes zprávy u inzerátu. Když se vám nějaký ozve, nahlaste to jedním kliknutím a účet zablokujeme."), M);
